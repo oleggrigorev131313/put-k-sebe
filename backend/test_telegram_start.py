@@ -21,23 +21,12 @@ from pathlib import Path
 
 FIXTURE_TOKEN = "0000000000:TEST_NOT_A_REAL_TOKEN"
 SECRET_LABEL = b"put-k-sebe-telegram-webhook-v1"
-EXPECTED_CAPTION = """\
-Привет! 👋 На связи команда ПЕРЕСМОТР.
-
-У каждого из нас есть мысли, которые повторяются снова и снова: «я недостаточно хорош», «у меня всегда всё идёт не так», «я должен быть лучше всех». Часто мы их даже не замечаем, а они годами влияют на настроение, решения и отношения.
-
-ПЕРЕСМОТР помогает:
-🔍 увидеть свои повторяющиеся паттерны мышления
-✍️ разобрать, где мысль искажает реальность
-🔄 переписать её на более честный и добрый взгляд на себя
-📊 следить, как со временем меняется твоё состояние
-
-15 бесплатных подсказок персонального ассистента — без активации. Записи в дневнике остаются бесплатными и без лимита.
-
-Шаг за шагом ты отпускаешь убеждения, которые причиняют боль, и становишься той версией себя, которой хочешь быть.
-
-👇 Нажми кнопку «Открыть дневник» под этим сообщением, и он откроется прямо в Telegram. Ничего скачивать не нужно.\
-"""
+EXPECTED_CAPTION = (
+    "Привет! Это «Пересмотр» — дневник, где тревожную мысль можно разобрать за 3 минуты. "
+    "15 подсказок ассистента — в подарок, дальше 2 новые каждый день. "
+    "Записи — бесплатно и без лимита."
+)
+RETURNING_CAPTION = "С возвращением 🌿"
 
 
 def _stub_ydb():
@@ -153,7 +142,7 @@ def main():
         _assert(sent["chat_id"] == 4242, "chat id")
         _assert(sent["photo"].endswith("/assets/bot/welcome.jpg"), "photo url")
         _assert(sent["caption"] == EXPECTED_CAPTION, "caption")
-        _assert(sent["caption"].count("\n\n") == EXPECTED_CAPTION.count("\n\n") > 0, "caption paragraphs")
+        _assert(sent["caption"].count("\n\n") == EXPECTED_CAPTION.count("\n\n"), "caption paragraphs")
         _assert("\\" + "n" not in sent["caption"], "literal backslash-n in caption")
         _assert("parse_mode" not in sent, "parse_mode on wire")
         button = sent["reply_markup"]["inline_keyboard"][0][0]

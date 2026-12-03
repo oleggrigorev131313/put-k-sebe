@@ -35,6 +35,12 @@ class QuotaNormalizeTest(unittest.TestCase):
             3,
         )
 
+    def test_free_daily_remaining(self):
+        self.assertEqual(
+            quota_remaining({"mode": "free_daily", "remaining": 1, "free_daily_limit": 2}),
+            1,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
