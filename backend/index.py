@@ -77,6 +77,8 @@ TABLES = (
     "user_sources",
     "source_clicks",
     "source_starts",
+    "telegram_start_welcome",
+    "assistant_free_daily",
 )
 
 # Night push at 23:59 is disabled; the timer may still invoke the function.
@@ -1353,14 +1355,14 @@ def _deepseek_assistant_hint(user_id, payload, timezone_name="UTC"):
     field = str(payload.get("field") or "")
     if step == "4":
         field = "against"
+    elif step in ("2", "5"):
+        field = "balanced"
     thought = str(payload.get("thought") or "")[:1200]
     for_text = str(payload.get("for_text") or "")[:1200]
     against = str(payload.get("against") or "")[:1200]
     context = str(payload.get("context") or "")[:2400]
     max_tokens = 220
     suggest_max_len = 160
-    if step == "5":
-        field = "balanced"
     system = (
         "Ты — персональный ассистент приложения ПЕРЕСМОТР. "
         "Отвечай по-русски, без markdown и нумерации."
@@ -1375,7 +1377,7 @@ def _deepseek_assistant_hint(user_id, payload, timezone_name="UTC"):
             f"Уже написано: {context}\n"
             "Верни ровно 3 подсказки, каждая с новой строки, до 120 символов."
         )
-    elif step == "5":
+    elif step in ("2", "5"):
         system += (
             " На шаге более сбалансированной мысли верни ровно 3 готовые альтернативные "
             "формулировки новой мысли от первого лица. Это готовые фразы мыслей, а не советы, "
@@ -1740,6 +1742,49 @@ def _lifetime_assistant_used(user_id):
     return 0
 
 
+def _free_daily_assistant_used(user_id, day_key):
+    try:
+        result = _execute(
+            """
+            DECLARE $user_id AS Utf8;
+            DECLARE $day_key AS Utf8;
+            SELECT used_count FROM assistant_free_daily
+            WHERE user_id = $user_id AND day_key = $day_key;
+            """,
+            parameters={"$user_id": user_id, "$day_key": day_key},
+            table="assistant_free_daily",
+        )
+        for result_set in result:
+            for row in result_set.rows:
+                return int(row.used_count)
+    except TableMissing:
+        return _daily_assistant_charges(user_id, day_key, _safe_user_timezone("UTC"))
+    return 0
+
+
+def _bump_free_daily_assistant_used(user_id, day_key):
+    used = _free_daily_assistant_used(user_id, day_key) + 1
+    try:
+        _execute(
+            """
+            DECLARE $user_id AS Utf8;
+            DECLARE $day_key AS Utf8;
+            DECLARE $used_count AS Uint32;
+            UPSERT INTO assistant_free_daily (user_id, day_key, used_count)
+            VALUES ($user_id, $day_key, $used_count);
+            """,
+            parameters={
+                "$user_id": user_id,
+                "$day_key": day_key,
+                "$used_count": ydb.TypedValue(used, ydb.PrimitiveType.Uint32),
+            },
+            table="assistant_free_daily",
+        )
+    except TableMissing:
+        pass
+    return used
+
+
 def _daily_assistant_charges(user_id, day_key, user_tz):
     count = 0
     result = _execute(
@@ -1760,7 +1805,10 @@ def _daily_assistant_charges(user_id, day_key, user_tz):
 
 
 def _bump_lifetime_assistant_used(user_id):
-    used = _lifetime_assistant_used(user_id) + 1
+    used = _lifetime_assistant_used(user_id)
+    if used >= FREE_LIFETIME_LIMIT:
+        return used
+    used = used + 1
     _execute(
         """
         DECLARE $user_id AS Utf8;
@@ -1784,18 +1832,32 @@ def _assistant_quota_status(user_id, timezone_name="UTC"):
     user_tz = _safe_user_timezone(timezone_name)
     day_key = datetime.now(user_tz).date().isoformat()
     lifetime_used = _lifetime_assistant_used(user_id)
-    daily_used = _daily_assistant_charges(user_id, day_key, user_tz)
+    if paid:
+        daily_used = _daily_assistant_charges(user_id, day_key, user_tz)
+    elif lifetime_used >= FREE_LIFETIME_LIMIT:
+        daily_used = _free_daily_assistant_used(user_id, day_key)
+    else:
+        daily_used = 0
     _, summary_done = _daily_ai_usage(user_id, day_key, user_tz)
     return quota_payload(bool(premium.get("active")), paid, lifetime_used, daily_used, summary_done)
 
 
 def _assistant_quota_block_response(status):
-    if status["mode"] == "daily":
+    if status.get("mode") == "daily":
         return _json_response(
             429,
             {
                 "error": "daily_assistant_limit",
                 "message": "На сегодня использованы все подсказки персонального ассистента.",
+                **status,
+            },
+        )
+    if status.get("mode") == "free_daily":
+        return _json_response(
+            429,
+            {
+                "error": "free_daily_assistant_limit",
+                "message": "Подсказки на сегодня закончились. Завтра будет 2 новые.",
                 **status,
             },
         )
@@ -1830,7 +1892,15 @@ def _record_chargeable_assistant_use(user_id, feature, request_key, created):
     )
     premium = _premium_status(user_id)
     if not premium.get("paid_premium"):
-        return _bump_lifetime_assistant_used(user_id)
+        from datetime import datetime
+
+        lifetime = _lifetime_assistant_used(user_id)
+        user_tz = _safe_user_timezone("UTC")
+        day_key = datetime.now(user_tz).date().isoformat()
+        if lifetime < FREE_LIFETIME_LIMIT:
+            return _bump_lifetime_assistant_used(user_id)
+        _bump_free_daily_assistant_used(user_id, day_key)
+        return lifetime
     return _lifetime_assistant_used(user_id)
 
 
@@ -2639,23 +2709,53 @@ TELEGRAM_CAPTION_LIMIT = 1024
 # Domain separation for the webhook secret derived from BOT_TOKEN. Not a credential.
 # If TELEGRAM_WEBHOOK_SECRET is set, that value is used instead of the derivation.
 TELEGRAM_WEBHOOK_SECRET_LABEL = b"put-k-sebe-telegram-webhook-v1"
-WELCOME_CAPTION = """\
-Привет! 👋 На связи команда ПЕРЕСМОТР.
+WELCOME_CAPTION = (
+    "Привет! Это «Пересмотр» — дневник, где тревожную мысль можно разобрать за 3 минуты. "
+    "15 подсказок ассистента — в подарок, дальше 2 новые каждый день. "
+    "Записи — бесплатно и без лимита."
+)
+RETURNING_START_TEXT = "С возвращением 🌿"
 
-У каждого из нас есть мысли, которые повторяются снова и снова: «я недостаточно хорош», «у меня всегда всё идёт не так», «я должен быть лучше всех». Часто мы их даже не замечаем, а они годами влияют на настроение, решения и отношения.
 
-ПЕРЕСМОТР помогает:
-🔍 увидеть свои повторяющиеся паттерны мышления
-✍️ разобрать, где мысль искажает реальность
-🔄 переписать её на более честный и добрый взгляд на себя
-📊 следить, как со временем меняется твоё состояние
+def _telegram_start_welcome_delivered(user_id):
+    try:
+        result = _execute(
+            """
+            DECLARE $user_id AS Utf8;
+            SELECT delivered_at FROM telegram_start_welcome WHERE user_id = $user_id;
+            """,
+            parameters={"$user_id": str(user_id)},
+            table="telegram_start_welcome",
+        )
+        for result_set in result:
+            for row in result_set.rows:
+                return bool(str(getattr(row, "delivered_at", "") or "").strip())
+    except TableMissing:
+        return False
+    except Exception:
+        LOG.exception("telegram_start_welcome lookup failed")
+    return False
 
-15 бесплатных подсказок персонального ассистента — без активации. Записи в дневнике остаются бесплатными и без лимита.
 
-Шаг за шагом ты отпускаешь убеждения, которые причиняют боль, и становишься той версией себя, которой хочешь быть.
-
-👇 Нажми кнопку «Открыть дневник» под этим сообщением, и он откроется прямо в Telegram. Ничего скачивать не нужно.\
-"""
+def _mark_telegram_start_welcome_delivered(user_id, delivered_at):
+    try:
+        _execute(
+            """
+            DECLARE $user_id AS Utf8;
+            DECLARE $delivered_at AS Utf8;
+            UPSERT INTO telegram_start_welcome (user_id, delivered_at)
+            VALUES ($user_id, $delivered_at);
+            """,
+            parameters={
+                "$user_id": str(user_id),
+                "$delivered_at": str(delivered_at)[:40],
+            },
+            table="telegram_start_welcome",
+        )
+    except TableMissing:
+        LOG.error("telegram_start_welcome table missing")
+    except Exception:
+        LOG.exception("telegram_start_welcome upsert failed")
 
 
 def _telegram_text_units(text):
@@ -2727,16 +2827,16 @@ def _webhook_response(payload):
     }
 
 
-def _start_webhook_method(chat_id):
+def _start_webhook_method(chat_id, caption=None):
     """One Bot API method for Telegram's webhook-response feature. No outbound call."""
-    method, fields = build_start_reply(chat_id)[0]
+    method, fields = build_start_reply(chat_id, caption=caption)[0]
     reply = {"method": method}
     reply.update(fields)
     return reply
 
 
 def _handle_telegram_webhook(headers, body):
-    # Bot updates only. No YDB reads or writes, and no call to api.telegram.org.
+    # Bot updates only: records first /start welcome delivery in YDB when available.
     if not _telegram_webhook_authorized(headers):
         LOG.error("Telegram webhook rejected")
         return _json_response(401, {"error": "unauthorized"})
@@ -2782,8 +2882,17 @@ def _handle_telegram_webhook(headers, body):
                     _source_increment_start(src_tag)
             except Exception:
                 pass
+        caption = WELCOME_CAPTION
+        if isinstance(uid, int) and _telegram_start_welcome_delivered(str(uid)):
+            caption = RETURNING_START_TEXT
+        elif isinstance(uid, int):
+            from datetime import datetime, timezone
+
+            _mark_telegram_start_welcome_delivered(
+                str(uid), datetime.now(timezone.utc).isoformat()
+            )
         LOG.info("Telegram /start inline reply")
-        return _webhook_response(_start_webhook_method(chat_id))
+        return _webhook_response(_start_webhook_method(chat_id, caption=caption))
     except Exception as exc:
         LOG.error("Telegram webhook failed type=%s", type(exc).__name__)
         return _webhook_response({"ok": True})
@@ -3113,7 +3222,7 @@ def handler(event, context):
                 step_raw = payload.get("step", payload.get("step_number", -1))
                 step_number = int(step_raw)
                 if event_kind == "step_opened":
-                    if step_number < 0 or step_number > 5:
+                    if step_number < 0 or step_number > 2:
                         raise ValueError("invalid_step")
                 else:
                     step_number = -1

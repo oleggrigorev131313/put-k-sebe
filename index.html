@@ -404,6 +404,21 @@ h2{font-size:21px;letter-spacing:-.45px;font-weight:650}
 .chip.active{background:var(--pine);color:#f7f3eb}
 .field-card{border:1px solid #e3ddd3}
 .input,.area,.select{border-color:#e1dbd0;border-radius:17px;background:#fffdfa}
+.home-streak{margin:0 0 10px;font-size:15px;font-weight:700;color:#c45a2c}
+.welcome-hero-title{font-size:30px;line-height:1.15;letter-spacing:-.6px;font-weight:800;margin:0}
+.welcome-hero-sub{margin:14px 0 0;color:#5e675f;font-size:17px;line-height:1.45}
+.welcome-example{margin:22px 0 0;padding:16px 18px;border-radius:18px;background:#fff;border:1px solid var(--line);text-align:left;font-size:15px;line-height:1.45;color:#3a423e}
+.welcome-points{margin:18px 0 0;text-align:left;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;color:#4d5651;font-size:16px;font-weight:650}
+.welcome-points li::before{content:"•";margin-right:8px;color:var(--pine)}
+.result-head{margin:8px 0 18px}
+.belief-compare{font-size:28px;font-weight:800;margin:12px 0 8px;text-align:center}
+.belief-compare .down{color:#3d7a58;font-size:16px;font-weight:700;display:block;margin-top:6px}
+.badge-toast{margin:12px 0;padding:12px 14px;border-radius:14px;background:#f3f0e8;color:var(--pine);font-size:14px;font-weight:650}
+.progress-badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.badge-pill{padding:8px 12px;border-radius:999px;background:#edf6ef;color:#2f5f44;font-size:13px;font-weight:700}
+.facts-collapse{margin-top:12px}
+.facts-collapse summary{cursor:pointer;font-weight:700;color:var(--pine);list-style:none}
+.facts-collapse summary::-webkit-details-marker{display:none}
 .hintbox{background:#eeece5;color:#778078}
 .row{border:1px solid #e4ded4;margin-top:10px;border-radius:20px;padding:15px;background:rgba(255,253,248,.9)}
 .row-ico{background:#e8ebe3;color:#4d6257}
@@ -449,7 +464,7 @@ body[data-page="subscription"],body[data-page="subscription"] .shell{overflow-x:
 <script>
 (function(){
 "use strict";
-var KEY="put-k-sebe-v1",GATEWAY_BASE="https://d5dhdhkofvnr2t1fnkag.7qsg961h.apigw.yandexcloud.net",DIRECT_BASE="https://functions.yandexcloud.net/d4etj8737dl7lmfb36d0",API_BASE=GATEWAY_BASE,CLOUD_SYNC_ENABLED=true,app=document.getElementById("app"),nav=[].slice.call(document.querySelectorAll(".tabbar button"));
+var KEY="put-k-sebe-v1",DRAFT_KEY="put-k-sebe-draft-v1",WIZARD_STEPS=3,GATEWAY_BASE="https://d5dhdhkofvnr2t1fnkag.7qsg961h.apigw.yandexcloud.net",DIRECT_BASE="https://functions.yandexcloud.net/d4etj8737dl7lmfb36d0",API_BASE=GATEWAY_BASE,CLOUD_SYNC_ENABLED=true,app=document.getElementById("app"),nav=[].slice.call(document.querySelectorAll(".tabbar button"));
 function userTimezone(){return Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";}
 function apiRoute(path,query){var route=path.charAt(0)==="/"?path:"/"+path;if(!query)return route;var parts=[];Object.keys(query).forEach(function(k){if(query[k]!=null&&query[k]!=="")parts.push(encodeURIComponent(k)+"="+encodeURIComponent(String(query[k])));});if(!parts.length)return route;return route+(route.indexOf("?")>=0?"&":"?")+parts.join("&");}
 function apiUrl(path){return DIRECT_BASE+"?_p="+encodeURIComponent(path.charAt(0)==="/"?path:"/"+path);}
@@ -460,7 +475,7 @@ var first=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.
 var defaults={entries:[],patterns:[],completed:[],practiceHistory:[],personalPractices:[],onboarding:null,chat:[],dailySummaryMeta:null,meta:null};
 var state=load();
 var page=entered()?"home":"welcome";
-var step=6,draft=blank(),editingId=null,journalFilter="all",libraryTab="plan",showRejected=false;
+var step=WIZARD_STEPS,draft=loadDraft(),editingId=null,journalFilter="all",libraryTab="plan",showRejected=false,factsExpanded=false,entryResultId=null,entryResultBadges=[],entryResultStreakLine="";
 var progressPeriod=normalizeProgressPeriod(state.progressPeriod!=null?state.progressPeriod:"week");
 var pageHistory=[],cloudReady=false,cloudSyncTimer=null,cloudRetryTimer=null,cloudRetryAttempt=0,cloudInitInFlight=false,cloudLastToast="",cloudErrorShown=false,cloudStatus="paused",cloudErrorText="";
 var premiumStatus={active:false,trial_used:false},premiumLoading=false,aiUsage={limit:15,lifetime_limit:15,used:null,remaining:null,mode:"lifetime",exhausted:false,loading:true,_fromServer:false};
@@ -473,7 +488,7 @@ var PLANS=[
 ];
 function normalizeQuotaPayload(data){
  if(!data||typeof data!=="object")return {};
- var premium=!!(data.paid_premium||data.mode==="daily");
+ var premium=!!(data.paid_premium||(data.mode==="daily"&&!data.free_daily_limit));
  var out=Object.assign({},data);
  if(out.remaining==null||isNaN(Number(out.remaining))){
   var limit=premium?(Number(out.daily_limit||out.limit)||10):(Number(out.lifetime_limit||out.limit)||15);
@@ -488,21 +503,19 @@ function normalizeQuotaPayload(data){
 }
 function assistantQuotaLabel(){
  var q=aiUsage||{};
- if(!q._fromServer)return q.mode==="daily"||q.paid_premium?"Сегодня: …":"Подсказок: …";
- var premium=!!(q.paid_premium||q.mode==="daily");
- var limit=premium?(Number(q.limit)||10):(Number(q.lifetime_limit||q.limit)||15);
+ if(!q._fromServer)return "Осталось подсказок: …";
+ if(q.exhausted&&(q.mode==="free_daily"||(q.mode==="daily"&&!q.paid_premium)))return "Подсказки обновятся завтра";
  var rem=Math.max(0,Number(q.remaining));
- if(premium)return "Сегодня: "+rem+" из "+limit;
- return "Подсказок: "+rem+" из "+limit;
+ return "Осталось подсказок: "+rem;
 }
 function syncQuotaChrome(){
- if(page==="journal"&&step<6)paintChrome();
+ if(page==="journal"&&step<WIZARD_STEPS)paintChrome();
  else if(page==="home"||page==="subscription"||page==="summary")render();
 }
 function applyAiUsageFromApi(data){
  if(!data||typeof data!=="object")return;
  var quota=normalizeQuotaPayload(data);
- ["remaining","used","limit","exhausted","mode","lifetime_limit","lifetime_used","daily_limit","daily_used","paid_premium","premium_active","summary_done"].forEach(function(k){
+ ["remaining","used","limit","exhausted","mode","lifetime_limit","lifetime_used","daily_limit","daily_used","free_daily_limit","free_daily_used","paid_premium","premium_active","summary_done"].forEach(function(k){
   if(quota[k]!=null)aiUsage[k]=quota[k];
  });
  aiUsage.loading=false;
@@ -510,14 +523,14 @@ function applyAiUsageFromApi(data){
  syncQuotaChrome();
 }
 function showHintsExhaustedSheet(){
- modal('<h2>Бесплатные подсказки закончились</h2><p><strong>15 из 15 использовано</strong></p><p>Записи в дневнике остаются бесплатными и без лимита. Premium даёт 10 подсказок персонального ассистента в день.</p><div class="modal-actions stack"><button class="btn primary full" type="button" id="hints-go-premium">Перейти на Премиум</button><button class="btn soft full" type="button" id="hints-continue">Продолжить без подсказок</button></div>');
+ modal('<h2>Подсказки на сегодня закончились</h2><p>Завтра будет 2 новые. Записи остаются бесплатными и без лимита. Premium — 10 подсказок в день и разбор каждой записи.</p><div class="modal-actions stack"><button class="btn primary full" type="button" id="hints-go-premium">Перейти на Premium</button><button class="btn soft full" type="button" id="hints-continue">Продолжить без подсказок</button></div>');
  document.getElementById("hints-go-premium").onclick=function(){closeModal();go("subscription");};
  document.getElementById("hints-continue").onclick=closeModal;
 }
-function assistantSuggestAccent(step){return step===5?"coral":step===4?"green":"peach";}
+function assistantSuggestAccent(step){return step===2?"green":"peach";}
 function showAssistantSuggestionSheet(step,field,suggestions){
  var accent=assistantSuggestAccent(step);
- var lead=step===5&&field==="balanced"?'<p class="assistant-sheet-hint">Нажми, чтобы вставить</p>':"";
+ var lead=step===2&&field==="balanced"?'<p class="assistant-sheet-hint">Нажми, чтобы вставить</p>':"";
  var cards=suggestions.map(function(s,i){
   return '<button type="button" class="assistant-suggest-card assistant-suggest-'+accent+'" data-sugg="'+i+'"><span class="assistant-suggest-icon">'+ico("spark")+'</span><span class="assistant-suggest-text">'+esc(s)+'</span><span class="assistant-suggest-go">'+ico("arrow")+'</span></button>';
  }).join("");
@@ -526,13 +539,13 @@ function showAssistantSuggestionSheet(step,field,suggestions){
   btn.onclick=function(){
    var text=suggestions[Number(btn.dataset.sugg)];
    var el=document.querySelector('[data-field="'+field+'"]');if(!el)return;
-   if(step===5&&field==="balanced"){el.value=text;}else{
+   if((step===2||step===5)&&field==="balanced"){el.value=text;}else{
     var sep=el.value&&!el.value.endsWith("\n")&&!el.value.endsWith(" ")?" ":"";
     el.value=(el.value||"")+sep+text;
    }
    draft[field]=el.value;
    closeModal();
-   toast(step===5&&field==="balanced"?"Формулировка вставлена.":"Подсказка добавлена в поле.");
+   toast((step===2||step===5)&&field==="balanced"?"Формулировка вставлена.":"Подсказка добавлена в поле.");
   };
  });
 }
@@ -548,7 +561,7 @@ function setAssistantHintLoading(btn,loading){
   btn.disabled=false;
   btn.classList.remove("is-loading");
   btn.removeAttribute("aria-busy");
-  btn.textContent="✨ Подсказка от ассистента";
+  btn.textContent="✨ Предложить формулировку (1 подсказка)";
  }
 }
 async function requestAssistantHint(step,field,btn){
@@ -579,9 +592,9 @@ function thoughtPinCard(kind,label,text){
  var cls=kind==="new"?"thought-pin-new":"thought-pin-original";
  return '<div class="thought-pin '+cls+'"><p class="thought-pin-label">'+esc(label)+'</p><p class="thought-pin-text">«'+esc(text)+'»</p></div>';
 }
-function assistantHintBtn(step,field){return '<button type="button" class="btn assistant-hint-btn" data-assistant-hint="'+esc(field)+'" data-assistant-step="'+step+'">✨ Подсказка от ассистента</button>';}
+function assistantHintBtn(step,field){return '<button type="button" class="btn assistant-hint-btn" data-assistant-hint="'+esc(field)+'" data-assistant-step="'+step+'">✨ Предложить формулировку (1 подсказка)</button>';}
 function analysisSituationCta(extraAttrs){
- return '<button type="button" class="analyze-cta-card" '+(extraAttrs||"")+'><span class="analyze-cta-ico">'+ico("lens")+'</span><span class="analyze-cta-copy"><b>Анализ ситуации (за 1 подсказку)</b><small>Персональный ассистент разберёт запись целиком</small></span><span class="analyze-cta-chev" aria-hidden="true">›</span></button>';
+ return '<button type="button" class="analyze-cta-card" '+(extraAttrs||"")+'><span class="analyze-cta-ico">'+ico("lens")+'</span><span class="analyze-cta-copy"><b>✨ Разобрать ситуацию (1 подсказку)</b><small>Персональный ассистент разберёт запись целиком</small></span><span class="analyze-cta-chev" aria-hidden="true">›</span></button>';
 }
 function setAnalyzeCtaState(buttonEl,state){
  if(!buttonEl)return;
@@ -589,7 +602,7 @@ function setAnalyzeCtaState(buttonEl,state){
  if(!title)return;
  if(state==="loading")title.innerHTML='<span class="analysis-spinner" style="display:inline-block;vertical-align:middle;margin-right:6px"></span>Аналитик изучает запись<span class="analysis-dots"></span>';
  else if(state==="retry")title.textContent="Анализ ситуации — попробовать снова";
- else title.textContent="Анализ ситуации (за 1 подсказку)";
+ else title.textContent="✨ Разобрать ситуацию (1 подсказка)";
 }
 
 function load(){try{var x=JSON.parse(localStorage.getItem(KEY));if(!x||!Array.isArray(x.entries))return JSON.parse(JSON.stringify(defaults));var out=Object.assign({},defaults,x);out.patterns=(out.patterns||[]).filter(function(p){return ["p1","p2","p3","p4"].indexOf(p.id)<0;});out.practiceHistory=Array.isArray(out.practiceHistory)?out.practiceHistory:[];out.personalPractices=Array.isArray(out.personalPractices)?out.personalPractices:[];out.chat=Array.isArray(out.chat)?out.chat:[];if(out.meta&&typeof out.meta!=="object")out.meta=null;if(out.dailySummaryMeta&&typeof out.dailySummaryMeta!=="object")out.dailySummaryMeta=null;return out;}catch(e){return JSON.parse(JSON.stringify(defaults));}}
@@ -768,7 +781,7 @@ function todayActivity(){var k=localDayKey();function same(v){return dayKey(v)==
 function todayActivitySignature(){var a=todayActivity();return a.entries.map(function(x){return "e"+x.id+":"+x.date;}).concat(a.practices.map(function(x){return "p"+x.id+":"+x.completedAt;})).sort().join("|");}
 function summaryButtonState(){var a=todayActivity(),has=a.entries.length+a.practices.length>0;return {has:has,done:!!(aiUsage&&aiUsage.summary_done)||(!!(state.dailySummaryMeta&&state.dailySummaryMeta.day===localDayKey()))};}
 var journalFunnelLastStep=-1;
-var JOURNAL_FUNNEL_STEP_LABELS=["Ситуация","Эмоции","Автоматическая мысль","Факты за / против","Новый взгляд","Следующий шаг"];
+var JOURNAL_FUNNEL_STEP_LABELS=["Ситуация и мысль","Эмоции","Новый взгляд"];
 function trackJournalFunnel(kind,step){
  if(!API_BASE||!tg||!tg.initData)return;
  var meta={};
@@ -781,7 +794,7 @@ function trackJournalFunnel(kind,step){
  apiFetch("/v1/journal/funnel",{method:"POST",headers:apiHeaders(),body:JSON.stringify({kind:kind,step:step})}).catch(function(){});
 }
 function maybeTrackJournalStep(){
- if(page!=="journal"||step>=6)return;
+ if(page!=="journal"||step>=WIZARD_STEPS)return;
  if(!API_BASE||!tg||!tg.initData)return;
  if(step===journalFunnelLastStep)return;
  journalFunnelLastStep=step;
@@ -889,7 +902,8 @@ async function initCloud(){
   if(result.found&&result.state)state=mergeStates(result.state,state);
   markEntered();
   progressPeriod=normalizeProgressPeriod(state.progressPeriod!=null?state.progressPeriod:progressPeriod);
-  if(page==="welcome"||page==="consent"||page==="privacy"||page==="onboarding")page="home";
+  if(page==="consent"||page==="privacy"||page==="onboarding")page="home";
+  if(page==="welcome"&&(result.found||entered()))page="home";
   saveLocalOnly();cloudReady=true;cloudStatus="connected";cloudErrorText="";
   clearCloudRetry();
   maybeTrackJournalStep();
@@ -905,7 +919,15 @@ async function initCloud(){
   if(cloudRetryable(e))scheduleCloudRetry();
  }finally{cloudInitInFlight=false;}
 }
-function blank(){return{date:new Date().toISOString(),situation:"",emotion:"",emotions:[],intensity:6,thought:"",before:80,forText:"",against:"",balanced:"",action:"",after:50,emotionAfter:5,pattern:"",patterns:[]};}
+function blank(){return{date:new Date().toISOString(),situation:"",emotion:"",emotions:[],intensity:6,thought:"",before:70,forText:"",against:"",balanced:"",action:"",after:70,emotionAfter:5,pattern:"",patterns:[]};}
+function loadDraft(){try{var raw=localStorage.getItem(DRAFT_KEY);if(!raw)return blank();var d=JSON.parse(raw);if(!d||typeof d!=="object")return blank();return Object.assign(blank(),d);}catch(e){return blank();}}
+function saveDraft(){try{localStorage.setItem(DRAFT_KEY,JSON.stringify(draft));}catch(e){}}
+function clearDraft(){try{localStorage.removeItem(DRAFT_KEY);}catch(e){}}
+function streakMeta(){if(!state.meta)state.meta={};if(!state.meta.streak||typeof state.meta.streak!=="object")state.meta.streak={current_streak:0,best_streak:0,last_active_date:""};if(!Array.isArray(state.meta.badges))state.meta.badges=[];return state.meta;}
+function prevDayKey(day){var d=new Date(day+"T12:00:00");if(isNaN(d.getTime()))return "";d.setDate(d.getDate()-1);return dayKey(d.toISOString());}
+function applyStreakForDay(day){var meta=streakMeta();var s=meta.streak,last=s.last_active_date||"",cur=s.current_streak||0,nb=[];if(!day)return {current:cur,newBadges:nb};if(last===day)return {current:cur,newBadges:nb};if(last&&prevDayKey(day)===last)cur+=1;else cur=1;s.current_streak=cur;s.best_streak=Math.max(s.best_streak||0,cur);s.last_active_date=day;if(cur>=3&&meta.badges.indexOf("streak_3")<0){meta.badges.push("streak_3");nb.push("streak_3");}if(cur>=7&&meta.badges.indexOf("streak_7")<0){meta.badges.push("streak_7");nb.push("streak_7");}return {current:cur,newBadges:nb};}
+function streakLine(){var c=(streakMeta().streak||{}).current_streak||0;return c>0?("🔥 "+c+" "+plural(c,"день","дня","дней")+" подряд"):"Начни серию сегодня";}
+function badgeLabel(id){var m={first_entry:"Первая запись",streak_3:"3 дня подряд",streak_7:"7 дней подряд",entries_10:"10 записей",first_practice:"Первая выполненная практика",belief_drop_30:"Мысль ослабла на 30%+"};return m[id]||id;}
 var emotionGroups={"Тревога и страх":["Тревога","Страх","Беспокойство","Напряжение","Паника","Неуверенность","Уязвимость","Опасение","Беспомощность"],"Грусть и утрата":["Грусть","Печаль","Одиночество","Тоска","Разочарование","Безнадёжность","Опустошённость","Сожаление","Отверженность"],"Злость и раздражение":["Злость","Гнев","Раздражение","Досада","Обида","Возмущение","Ревность","Зависть","Неприязнь"],"Стыд и вина":["Стыд","Вина","Смущение","Неловкость","Унижение","Чувство неполноценности"],"Другие состояния":["Растерянность","Замешательство","Неопределённость","Отвращение","Презрение","Скука","Апатия","Безразличие","Усталость"]};
 function selectedEmotions(){if(!Array.isArray(draft.emotions))draft.emotions=draft.emotion?[draft.emotion]:[];return draft.emotions;}
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
@@ -950,11 +972,11 @@ function go(p,replace){
  render();
  window.scrollTo(0,0);
  if(p==="subscription"||p==="home")refreshPremium().then(function(){if(page===p)render();});
- if(p==="home"||p==="summary"||p==="subscription"||(p==="journal"&&step<6))refreshAiUsage();
+ if(p==="home"||p==="summary"||p==="subscription"||(p==="journal"&&step<WIZARD_STEPS))refreshAiUsage();
 }
 function initial(){return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8.2" r="3.1"/><path d="M5.6 19.2c1.1-3 3.3-4.5 6.4-4.5s5.3 1.5 6.4 4.5" stroke-linecap="round"/></svg>';}
 function paintChrome(){
- var wizard=page==="journal"&&step<6;
+ var wizard=page==="journal"&&step<WIZARD_STEPS&&!entryResultId;
  var tabs=page==="home"||page==="patterns"||page==="progress"||page==="library"||page==="summary"||(page==="journal"&&!wizard);
  document.body.dataset.page=page;
  document.body.classList.toggle("has-tabs",tabs);
@@ -984,7 +1006,7 @@ function paintChrome(){
 }
 function explain(){
  var copy={
-  journal:step<6?"Запись идёт в шесть шагов: ситуация, эмоция, мысль, факты, более точный взгляд и небольшой шаг.":"Здесь хранятся твои записи. Фильтры — это эмоции, которые уже встречаются в дневнике.",
+  journal:step<WIZARD_STEPS?"Запись идёт в три шага: ситуация и мысль, эмоции и новый взгляд.":"Здесь хранятся твои записи. Фильтры — это эмоции, которые уже встречаются в дневнике.",
   patterns:"Паттерн — повторяющийся сценарий, который ты сам подтверждаешь. Это не диагноз.",
   library:"«Мой план» — персональные шаги. «Все практики» — короткие базовые упражнения.",
   progress:"Неделя, месяц и год считаются по твоим записям и выполненным практикам. График показывает, насколько ты верил мысли до разбора.",
@@ -994,12 +1016,13 @@ function explain(){
  modal('<h2>Пояснение</h2><p>'+(copy[page]||"ПЕРЕСМОТР помогает замечать мысли и выбирать следующий небольшой шаг.")+'</p>');
 }
 function goBack(){
- if(page==="journal"&&step<6){if(step>0){step--;render();}else{step=6;editingId=null;render();}window.scrollTo(0,0);return;}
+ if(page==="journal"&&entryResultId){entryResultId=null;step=WIZARD_STEPS;render();window.scrollTo(0,0);return;}
+ if(page==="journal"&&step<WIZARD_STEPS){if(step>0){step--;saveDraft();render();}else{saveDraft();step=WIZARD_STEPS;editingId=null;render();}window.scrollTo(0,0);return;}
  var previous=pageHistory.pop()||"home";
  if(previous==="onboarding"||previous==="privacy")previous=entered()?"home":"welcome";
  page=previous;render();window.scrollTo(0,0);
 }
-nav.forEach(function(n){n.addEventListener("click",function(){if(n.dataset.page==="journal")step=6;go(n.dataset.page);});});
+nav.forEach(function(n){n.addEventListener("click",function(){if(n.dataset.page==="journal")step=WIZARD_STEPS;go(n.dataset.page);});});
 function cloudStatusText(){
  var map={
   synced:"Облачная синхронизация подтверждена: последние изменения отправлены.",
@@ -1061,14 +1084,14 @@ function home(){
  var patternCard=pattern?'<button class="insight-row" type="button" data-open-pattern="'+esc(pattern.id)+'"><span class="insight-icon">'+ico(patternGlyph(pattern))+'</span><span><small>ВОЗМОЖНЫЙ ПОВТОРЯЮЩИЙСЯ СЦЕНАРИЙ</small><b>'+esc(pattern.name)+'</b><em>'+patternLinks+' '+plural(patternLinks,"связанная запись","связанные записи","связанных записей")+'</em></span>'+chev()+'</button>':'';
  var active=(state.personalPractices||[]).filter(function(p){return p.status==="active"||p.status==="skipped";})[0];
  var practiceCard=active?'<button class="insight-row" type="button" data-personal-practice="'+esc(active.id)+'"><span class="insight-icon">'+ico("layers")+'</span><span><small>НЕБОЛЬШОЙ ШАГ</small><b>'+esc(active.title)+'</b><em>'+esc(active.duration||"Персональная практика")+'</em></span>'+chev()+'</button>':'';
- return '<section class="home-intro"><div class="eyebrow">ПРОСТРАНСТВО ОСОЗНАННОСТИ</div><h1 class="greet">'+hello+'</h1><p class="lead">Не нужно менять всю жизнь за один день. Достаточно чуть лучше понять себя и сделать следующий небольшой шаг.</p><button class="btn primary cta" type="button" data-act="new"><span class="cta-label">'+ico("pencil")+'Записать мысль</span>'+ico("arrow")+'</button></section>'+
+ return '<section class="home-intro"><div class="eyebrow">ПРОСТРАНСТВО ОСОЗНАННОСТИ</div><p class="home-streak">'+esc(streakLine())+'</p><h1 class="greet">'+hello+'</h1><p class="lead">Не нужно менять всю жизнь за один день. Достаточно чуть лучше понять себя и сделать следующий небольшой шаг.</p><button class="btn primary cta" type="button" data-act="new"><span class="cta-label">'+ico("pencil")+'Записать мысль</span>'+ico("arrow")+'</button></section>'+
  '<section class="home-today"><div class="section-heading"><div><span class="eyebrow">СЕГОДНЯ</span><h2>Твой внутренний фокус</h2></div><span class="date-stamp">'+new Date().toLocaleDateString("ru-RU",{day:"numeric",month:"short"})+'</span></div><button class="daily-card" type="button" data-act="open-summary"><span class="daily-symbol">'+ico("sun")+'</span><span class="daily-copy"><small>ЕЖЕДНЕВНЫЙ ОБЗОР · ПЕРСОНАЛЬНЫЙ АССИСТЕНТ</small><b>Итоги дня</b><em>'+summaryText+'</em></span>'+chev()+'</button></section>'+
  '<section class="home-themes">'+insightThemeCards()+'</section>'+
  '<section class="home-path"><div class="section-heading"><div><span class="eyebrow">ТВОЯ ДИНАМИКА</span><h2>Путь в цифрах</h2></div><button class="textbtn" type="button" data-go="progress">Подробнее</button></div><div class="path-stats"><div class="path-stat"><strong>'+n+'</strong><span>'+plural(n,"запись","записи","записей")+'</span></div><div class="path-stat"><strong>'+days+'</strong><span>'+plural(days,"день активности","дня активности","дней активности")+'</span></div><div class="path-stat"><strong>'+((state.practiceHistory||[]).length)+'</strong><span>'+plural((state.practiceHistory||[]).length,"практика выполнена","практики выполнены","практик выполнено")+'</span></div></div></section>'+
  '<section class="home-insights"><div class="section-heading"><div><span class="eyebrow">СЛЕДУЮЩИЙ ШАГ</span><h2>Что можно заметить</h2></div></div>'+latestCard+patternCard+practiceCard+'</section>';
 }
 function welcome(){
- return '<section class="welcome">'+mountains()+'<div class="welcome-mid"><img class="logo-mark welcome-logo" src="assets/logo-mark.png" alt=""><h1 class="wordmark">ПЕРЕСМОТР</h1><p class="slogan">УВИДЕТЬ ГЛУБЖЕ</p><p class="welcome-copy">Пространство для осознанного взгляда на себя, свои мысли и жизнь.</p></div><div class="welcome-actions"><button class="btn primary full" type="button" data-act="start">Начать</button><button class="textbtn" type="button" data-act="have-account">У меня уже есть аккаунт</button></div></section>';
+ return '<section class="welcome">'+mountains()+'<div class="welcome-mid" style="text-align:left;max-width:360px;margin:0 auto;padding-top:4vh"><h1 class="welcome-hero-title">Разбери тревожную мысль за 3 минуты</h1><p class="welcome-hero-sub">Запиши, что крутится в голове, — и посмотри на это спокойнее. Без оценок и без «просто думай позитивно».</p><div class="welcome-example"><strong>Было:</strong> «Я всё испорчу» (90%) → <strong>Стало:</strong> «Я волнуюсь, но раньше справлялся» (40%)</div><ul class="welcome-points"><li>3 шага</li><li>Подсказки ассистента</li><li>Видно, как меняется мышление</li></ul></div><div class="welcome-actions"><button class="btn primary full" type="button" data-act="start">Начать</button><button class="textbtn" type="button" data-act="have-account">У меня уже есть аккаунт</button></div></section>';
 }
 function consent(){
  return '<section class="consent"><h1 class="h1">Несколько важных моментов</h1><div class="stack" style="margin-top:18px">'+
@@ -1090,8 +1113,23 @@ function journalEmotions(){
  return seen;
 }
 function entryMatches(e){if(!journalFilter||journalFilter==="all")return true;return emotionsOf(e).indexOf(journalFilter)>=0;}
+function entryResultScreen(){
+ if(!entryResultId)return "";
+ var e=state.entries.find(function(x){return String(x.id)===String(entryResultId);});
+ if(!e){entryResultId=null;return journal();}
+ var before=Number(e.before),after=Number(e.after);
+ if(isNaN(before))before=0;if(isNaN(after))after=before;
+ var delta=before-after;
+ var changeText=delta>0?('<span class="down">Мысль стала слабее на '+delta+'%</span>'):(delta<0?'Мысль усилилась на '+Math.abs(delta)+'%':'Ничего страшного, само наблюдение уже помогает');
+ var action=String(e.action||"").trim();
+ var actionBlock=action?'<p style="margin-top:14px"><strong>Твой шаг:</strong> '+esc(action)+'</p><p class="muted">Он в разделе Практики</p>':"";
+ var badgeHtml=entryResultBadges.length?'<div class="badge-toast">'+entryResultBadges.map(function(b){return esc(badgeLabel(b));}).join(" · ")+'</div>':"";
+ var streak=entryResultStreakLine?'<p class="home-streak">'+esc(entryResultStreakLine)+'</p>':"";
+ return '<div class="result-head"><h1>Запись сохранена 🌿</h1>'+streak+'</div><section class="card"><div class="look-label">Было → стало</div>'+thoughtPinCard("original","Было",e.thought)+thoughtPinCard("new","Стало",e.balanced||e.thought)+'<div class="belief-compare">'+before+'% → '+after+'%</div><p style="text-align:center">'+changeText+'</p></section>'+actionBlock+badgeHtml+'<button type="button" class="btn assistant-hint-btn" data-act="result-analyze">✨ Разобрать ситуацию (1 подсказка)</button><button class="btn soft full" type="button" data-act="result-pattern" style="margin-top:10px">Связать с паттерном</button><div class="wizard-actions" style="margin-top:18px"><button class="btn primary full" type="button" data-act="result-home">На главную</button><button class="btn outline full" type="button" data-act="result-journal">Посмотреть дневник</button></div>';
+}
 function journal(){
- if(step<6)return wizard();
+ if(entryResultId)return entryResultScreen();
+ if(step<WIZARD_STEPS)return wizard();
  if(journalFilter!=="all"&&journalEmotions().indexOf(journalFilter)<0)journalFilter="all";
  var chips='<button class="chip '+(journalFilter==="all"?"active":"")+'" type="button" data-filter="all">Все</button>'+journalEmotions().map(function(name){return '<button class="chip '+(journalFilter===name?"active":"")+'" type="button" data-filter="'+esc(name)+'">'+esc(name)+'</button>';}).join("");
  var items=state.entries.filter(entryMatches);
@@ -1101,26 +1139,27 @@ function journal(){
  }).join(""):'<div class="card empty"><b>Здесь пока тихо</b><span>Первая запись не обязана быть идеальной.</span></div>';
  return '<div class="page-head"><h1>Дневник мыслей</h1><p class="lead">Наблюдение без осуждения</p></div><button class="btn primary full" type="button" data-act="new">+ Новая запись</button><div class="chips" style="margin-top:14px">'+chips+'</div>'+list;
 }
-var stepTitles=["Что произошло?","Что ты почувствовал?","Какая мысль возникла?","Проверим факты","Более сбалансированный взгляд","Следующий небольшой шаг"];
-var stepHints=["Опиши событие без оценок себя и других.","Назови эмоцию и оцени её интенсивность.","Запиши первую мысль, которая возникла.","Отдели наблюдаемые факты от предположений.","Найди взгляд, который учитывает всю картину.","Небольшое реальное действие — это активация: оно помогает закрепить новую мысль и вернуть ощущение контроля. Не идеальный план, а то, что точно получится сегодня или завтра."];
+var stepTitles=["Что случилось?","Что ты чувствуешь?","Новый взгляд"];
+var stepHints=["","","Заполни новый взгляд. Факты можно развернуть ниже — это необязательно."];
 function field(label,key,ph){return '<div class="field"><label>'+label+'</label><textarea class="area" enterkeyhint="done" data-field="'+key+'" placeholder="'+ph+'">'+esc(draft[key])+'</textarea></div>';}
 function range(label,key,max,suffix){return '<div class="field"><label>'+label+'</label><div class="range"><input type="range" min="0" max="'+max+'" value="'+draft[key]+'" data-range="'+key+'"><strong id="v-'+key+'">'+draft[key]+(suffix||"")+'</strong></div></div>';}
+function emotionsStepBody(){
+ return '<div class="field"><label>Какие эмоции ты испытываешь?</label><p class="muted">'+(selectedEmotions().length?esc(selectedEmotions().join(" · ")):"Выбери одну или несколько.")+'</p><div class="emotion-groups">'+Object.keys(emotionGroups).map(function(group){var chosen=emotionGroups[group].filter(function(x){return selectedEmotions().indexOf(x)>=0;}).length,open=!!expandedEmotionGroups[group];return '<div class="emotion-group"><button type="button" class="emotion-group-head" data-emotion-group="'+esc(group)+'"><span>'+esc(group)+'</span><span>'+(chosen?'<i class="emotion-group-count">'+chosen+'</i>':"")+(open?"−":"+")+'</span></button>'+(open?'<div class="emotion-group-body"><div class="choice-chips">'+emotionGroups[group].map(function(x){return '<button type="button" class="chip '+(selectedEmotions().indexOf(x)>=0?"active":"")+'" data-emotion="'+esc(x)+'">'+esc(x)+'</button>';}).join("")+'</div></div>':"")+'</div>';}).join("")+'</div><div class="custom-emotion"><label for="custom-emotion-input">Добавить своё</label><div class="custom-row"><input class="input" id="custom-emotion-input" enterkeyhint="done" placeholder="Напиши своё состояние"><button type="button" class="btn soft" data-add-custom-emotion>Добавить</button></div></div></div>'+range("Интенсивность","intensity",10,"/10");
+}
+function factsOptionalBlock(){
+ return '<details class="facts-collapse" '+(factsExpanded?"open":"")+' data-facts-toggle><summary>Проверить факты (необязательно)</summary><div class="field" style="margin-top:12px"><label>Факты за</label><textarea class="area" enterkeyhint="done" data-field="forText" placeholder="Что подтверждает мысль?">'+esc(draft.forText)+'</textarea></div><div class="field"><label>Факты против</label><textarea class="area" enterkeyhint="done" data-field="against" placeholder="Что ей противоречит?">'+esc(draft.against)+'</textarea></div><ul class="field-guides"><li>Что сказал бы близкий друг?</li><li>Было ли, что это не подтвердилось?</li><li>Что ты знаешь точно, а что предполагаешь?</li></ul></details>';
+}
 function wizard(){
- var dots="";for(var i=0;i<6;i++){dots+='<i class="'+(i<=step?"on":"")+'"></i>';if(i<5)dots+='<b class="'+(i<step?"on":"")+'"></b>';}
- var originalThought=String(draft.thought||"").trim();
- var newThought=String(draft.balanced||"").trim()||originalThought;
+ var dots="";for(var i=0;i<WIZARD_STEPS;i++){dots+='<i class="'+(i<=step?"on":"")+'"></i>';if(i<WIZARD_STEPS-1)dots+='<b class="'+(i<step?"on":"")+'"></b>';}
+ if(step===2&&(draft.after==null||draft.after===""))draft.after=draft.before;
  var bodies=[
-  '<div class="field"><textarea class="area" enterkeyhint="done" data-field="situation" placeholder="Например: отправил предложение клиенту, но не получил ответ.">'+esc(draft.situation)+'</textarea></div>',
-  '<div class="field"><label>Какие эмоции ты испытывал?</label><p class="muted">'+(selectedEmotions().length?esc(selectedEmotions().join(" · ")):"Выбери одну или несколько.")+'</p><div class="emotion-groups">'+Object.keys(emotionGroups).map(function(group){var chosen=emotionGroups[group].filter(function(x){return selectedEmotions().indexOf(x)>=0;}).length,open=!!expandedEmotionGroups[group];return '<div class="emotion-group"><button type="button" class="emotion-group-head" data-emotion-group="'+esc(group)+'"><span>'+esc(group)+'</span><span>'+(chosen?'<i class="emotion-group-count">'+chosen+'</i>':"")+(open?"−":"+")+'</span></button>'+(open?'<div class="emotion-group-body"><div class="choice-chips">'+emotionGroups[group].map(function(x){return '<button type="button" class="chip '+(selectedEmotions().indexOf(x)>=0?"active":"")+'" data-emotion="'+esc(x)+'">'+esc(x)+'</button>';}).join("")+'</div></div>':"")+'</div>';}).join("")+'</div><div class="custom-emotion"><label for="custom-emotion-input">Не нашёл нужное состояние?</label><div class="custom-row"><input class="input" id="custom-emotion-input" enterkeyhint="done" placeholder="Напиши своё состояние"><button type="button" class="btn soft" data-add-custom-emotion>Добавить</button></div></div></div>'+range("Общая интенсивность эмоций","intensity",10,"/10"),
-  field("Автоматическая мысль","thought","Например: «Я никогда не смогу нормально зарабатывать».")+range("Насколько веришь этой мысли?","before",100,"%"),
-  thoughtPinCard("original","Исходная мысль",originalThought)+'<div class="field"><label>Факты за мысль</label><textarea class="area" enterkeyhint="done" data-field="forText" placeholder="Какие факты подтверждают эту мысль?">'+esc(draft.forText)+'</textarea></div>'+'<div class="field"><label>Факты против мысли</label><textarea class="area" enterkeyhint="done" data-field="against" placeholder="Какие факты ей противоречат?">'+esc(draft.against)+'</textarea></div>'+assistantHintBtn(4,"against")+'<ul class="field-guides"><li>Что сказал бы близкий друг?</li><li>Было ли, что это не подтвердилось?</li><li>Что ты знаешь точно, а что предполагаешь?</li></ul>',
-  thoughtPinCard("original","Исходная мысль",originalThought)+field("Как сформулировать эту мысль точнее?","balanced","Если учесть все факты, какая формулировка будет точнее?")+assistantHintBtn(5,"balanced")+range("Насколько ты теперь веришь в первоначальную мысль?","after",100,"%"),
-  thoughtPinCard("new","Новая мысль",newThought)+field("Какой небольшой шаг ты можешь сделать?","action","Действие на 10–15 минут.")+'<div class="step-practice-note">'+ico("layers")+'<span>Этот шаг автоматически появится во вкладке «Практики». Отметь его, когда выполнишь.</span></div>'+assistantHintBtn(6,"action")+'<div class="field"><label>С каким паттерном это связано?</label><select class="select" id="patternSelect"><option value="" '+(!draft.pattern?"selected":"")+'>Пока не определил — можно выбрать позже</option>'+state.patterns.filter(function(p){return p.status!=="rejected";}).map(function(p){return '<option value="'+esc(p.id)+'" '+(draft.pattern===p.id?"selected":"")+'>'+esc(p.name)+'</option>';}).join("")+'</select><button type="button" class="btn soft full" style="margin-top:10px" data-act="add-pattern-in-entry">＋ Создать новый паттерн</button></div>'
+  '<div class="field"><label>Ситуация</label><textarea class="area" enterkeyhint="done" data-field="situation" placeholder="Например: отправил предложение клиенту, но он не ответил">'+esc(draft.situation)+'</textarea></div><div class="field"><label>Какая мысль крутится в голове?</label><textarea class="area" enterkeyhint="done" data-field="thought" placeholder="Например: «Я никогда не смогу нормально зарабатывать»">'+esc(draft.thought)+'</textarea></div>'+range("Насколько веришь этой мысли?","before",100,"%"),
+  emotionsStepBody(),
+  field("Как сказать эту мысль точнее и честнее?","balanced","Если учесть все факты, какая формулировка будет точнее?")+assistantHintBtn(2,"balanced")+factsOptionalBlock()+range("Насколько теперь веришь первой мысли?","after",100,"%")+'<div class="field"><label>Маленький шаг на 10–15 минут (необязательно)</label><textarea class="area" enterkeyhint="done" data-field="action" placeholder="Действие на 10–15 минут.">'+esc(draft.action)+'</textarea></div><div class="step-practice-note">'+ico("layers")+'<span>Этот шаг автоматически появится во вкладке «Практики». Отметь его, когда выполнишь.</span></div>'
  ];
- var note=step===0?"Не нужно заставлять себя мыслить позитивно. Цель — посмотреть на ситуацию чуть точнее.":"Не нужно заставлять себя мыслить позитивно. Цель — посмотреть на ситуацию чуть точнее и выбрать следующий посильный шаг.";
- var wizardNav='<div class="wizard-actions"><button class="btn outline btn-wizard-back" type="button" data-act="'+(step?"prev":"cancel")+'">'+(step?"Назад":"Отменить")+'</button><button class="btn primary btn-wizard-main" type="button" data-act="'+(step===5?"save":"next")+'">'+(step===5?"Сохранить":"Далее →")+'</button></div>';
- var footer=step===5?'<div class="wizard-footer">'+analysisSituationCta('data-act="save-analyze"')+wizardNav+'</div>':wizardNav;
- return '<div class="page-head"><h1>'+(editingId?"Изменить запись":"Новая запись")+'</h1><p class="step-label">Шаг '+(step+1)+' из 6</p><div class="stepdots">'+dots+'</div></div><h2 class="question">'+stepTitles[step]+'</h2><p class="lead">'+stepHints[step]+'</p><section class="card field-card'+(step===0?" solo":"")+'" style="margin-top:14px">'+bodies[step]+'</section><div class="hintbox">'+ico("info")+'<span>'+note+'</span></div>'+footer;
+ var note=step===2?'<div class="hintbox">'+ico("info")+'<span>Не нужно заставлять себя мыслить позитивно. Цель — посмотреть на ситуацию чуть точнее.</span></div>':"";
+ var wizardNav='<div class="wizard-actions"><button class="btn outline btn-wizard-back" type="button" data-act="'+(step?"prev":"cancel")+'">'+(step?"Назад":"Отменить")+'</button><button class="btn primary btn-wizard-main" type="button" data-act="'+(step===2?"save":"next")+'">'+(step===2?"Сохранить":"Далее →")+'</button></div>';
+ return '<div class="page-head"><h1>'+(editingId?"Изменить запись":"Новая запись")+'</h1><p class="step-label">Шаг '+(step+1)+' из '+WIZARD_STEPS+'</p><div class="stepdots">'+dots+'</div></div><h2 class="question">'+stepTitles[step]+'</h2><p class="lead">'+stepHints[step]+'</p><section class="card field-card'+(step===0?" solo":"")+'" style="margin-top:14px">'+bodies[step]+'</section>'+note+wizardNav;
 }
 function linkedCount(p){return state.entries.filter(function(e){return e.pattern===p.id||(e.patterns||[]).indexOf(p.id)>=0;}).length;}
 function patternGlyph(p){var icons=["infinity","layers","compare"],n=0,s=String(p&&p.name||"");for(var i=0;i<s.length;i++)n+=s.charCodeAt(i);return icons[n%icons.length];}
@@ -1191,9 +1230,12 @@ function confidenceSummary(period){
  if(b==null&&a==null)return '<p class="chart-note" style="margin:0">За выбранный период пока нет оценок уверенности. Они появляются в записи на шаге «насколько веришь этой мысли».</p>';
  return '<div class="belief-stats"><div><strong>'+(b==null?"—":b+"%")+'</strong><span>в среднем до разбора</span></div><div><strong>'+(a==null?"—":a+"%")+'</strong><span>в среднем после разбора</span></div></div>';
 }
+function entryFieldLine(label,val){return String(val||"").trim()?'<p><b>'+label+'</b> '+esc(val)+'</p>':"";}
 function progress(){
  var period=normalizeProgressPeriod(progressPeriod);
  progressPeriod=period;
+ var best=(streakMeta().streak||{}).best_streak||0;
+ var badges=(streakMeta().badges||[]).map(function(b){return '<span class="badge-pill">'+esc(badgeLabel(b))+'</span>';}).join("");
  var entries=(state.entries||[]).filter(function(e){return inPeriodFor(e.date,period);});
  var practicesDone=(state.practiceHistory||[]).filter(function(p){return inPeriodFor(p.completedAt,period);});
  var days={};
@@ -1201,7 +1243,7 @@ function progress(){
  practicesDone.forEach(function(p){var k=dayKey(p.completedAt);if(k)days[k]=1;});
  var historyBtn=(state.practiceHistory||[]).length?'<button class="textbtn" type="button" id="show-practice-history">История выполненных практик</button>':"";
  var activityCaption=period==="year"?"График активности показывает баллы по месяцам выбранного периода.":"График активности показывает количество баллов за каждый день выбранного периода.";
- return '<div class="page-head"><h1>Прогресс</h1><p class="lead">Твоя история изменений.</p></div><div class="seg"><button type="button" data-progress-period="week" class="'+(period==="week"?"active":"")+'">Неделя</button><button type="button" data-progress-period="month" class="'+(period==="month"?"active":"")+'">Месяц</button><button type="button" data-progress-period="year" class="'+(period==="year"?"active":"")+'">Год</button></div>'+
+ return '<div class="page-head"><h1>Прогресс</h1><p class="lead">Твоя история изменений.</p><p class="chart-note" style="margin-top:8px">Лучшая серия: <strong>'+best+'</strong> '+plural(best,"день","дня","дней")+'</p>'+(badges?'<div class="progress-badges">'+badges+'</div>':"")+'</div><div class="seg"><button type="button" data-progress-period="week" class="'+(period==="week"?"active":"")+'">Неделя</button><button type="button" data-progress-period="month" class="'+(period==="month"?"active":"")+'">Месяц</button><button type="button" data-progress-period="year" class="'+(period==="year"?"active":"")+'">Год</button></div>'+
  '<div class="card stats3" style="margin-top:14px"><div><strong>'+entries.length+'</strong><span>'+plural(entries.length,"запись","записи","записей")+'</span></div><div><strong>'+practicesDone.length+'</strong><span>'+plural(practicesDone.length,"практика","практики","практик")+'</span></div><div><strong>'+Object.keys(days).length+'</strong><span>'+plural(Object.keys(days).length,"день активности","дня активности","дней активности")+'</span></div></div>'+
  '<section class="card chart-card" style="margin-top:12px"><h2>Активность</h2>'+activityChart(period)+'<p class="chart-note">Каждая запись в дневнике = 1 балл.<br>Каждая выполненная практика = 1 балл.<br>'+activityCaption+'</p></section>'+
  '<section class="card chart-card" style="margin-top:12px"><h2>Уверенность в мыслях</h2>'+confidenceSummary(period)+'</section>'+historyBtn+'<p class="chart-note">Цифры считаются по твоим записям и практикам. Это не оценка состояния и не диагноз.</p>';
@@ -1266,7 +1308,7 @@ function subscription(){
  var until="";
  if(premium.active&&premium.premium_until){var d=new Date(premium.premium_until);if(!isNaN(d.getTime()))until=d.toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"});}
  var status=premium.active?'<p class="status-line">Premium активен'+(until?" до "+esc(until):"")+'.</p>':"";
- var usage=premium.active?('Сегодня: '+(aiUsage.used||0)+' из '+(aiUsage.limit||10)+' подсказок персонального ассистента.'):('У тебя 15 бесплатных подсказок ассистента на всё время. Использовано: '+(aiUsage.used||0)+' из 15. Записи в дневнике — без лимита.');
+ var usage=premium.active?('Осталось '+(aiUsage.remaining!=null?aiUsage.remaining:"…")+' из 10 подсказок персонального ассистента сегодня.'):(aiUsage.mode==="free_daily"?(aiUsage.exhausted?"Сегодня подсказки закончились — завтра будет 2 новые.":"Осталось "+(aiUsage.remaining!=null?aiUsage.remaining:2)+" бесплатных подсказок на сегодня."):"Осталось "+(aiUsage.remaining!=null?aiUsage.remaining:15)+" стартовых подсказок. Дальше — 2 в день. Записи в дневнике — без лимита.");
  var plans=PLANS.map(function(plan){return '<a class="plan" href="'+plan.href+'" target="_blank" rel="noopener"><b>'+plan.title+'</b><span>'+plan.text+'</span></a>';}).join("");
  return '<section class="premium"><div class="premium-glow" aria-hidden="true"></div><div class="premium-screen"><h1>Premium</h1><p class="lead">Персональный ассистент и расширенные возможности.</p>'+status+'<ul class="check-list"><li><span class="check-bullet">'+ico("check")+'</span>10 подсказок ассистента в день</li><li><span class="check-bullet">'+ico("check")+'</span>Анализ ситуации по записи</li><li><span class="check-bullet">'+ico("check")+'</span>Выявление повторяющихся паттернов</li><li><span class="check-bullet">'+ico("check")+'</span>Персональные рекомендации</li></ul><div class="premium-buy"><a class="btn light full" href="#plans">От 392 ₽ / месяц →</a><p class="price-note">Это цена месяца при оплате года сразу: 4 704 ₽ за год. Месяц отдельно — 490 ₽.</p></div></div><div class="premium-plans" id="plans">'+plans+'<p class="fine">'+usage+' Оплата проходит на Tribute. Суммы списания те же: 490 ₽, 1 323 ₽ и 4 704 ₽. Автопродления нет.</p></div></section>';
 }
@@ -1307,15 +1349,15 @@ function bindHorizontalScroll(root){
  });
 }
 function bind(){
- app.querySelectorAll("[data-go]").forEach(function(b){b.onclick=function(){if(b.dataset.go==="journal")step=6;go(b.dataset.go);};});
+ app.querySelectorAll("[data-go]").forEach(function(b){b.onclick=function(){if(b.dataset.go==="journal")step=WIZARD_STEPS;go(b.dataset.go);};});
  app.querySelectorAll("[data-act]").forEach(function(b){b.onclick=function(){act(b.dataset.act,b);};});
- app.querySelectorAll("[data-field]").forEach(function(el){el.oninput=function(){draft[el.dataset.field]=el.value;};});
- if(page==="journal"&&step<6){
+ app.querySelectorAll("[data-field]").forEach(function(el){el.oninput=function(){draft[el.dataset.field]=el.value;saveDraft();};});
+ if(page==="journal"&&step<WIZARD_STEPS){
   app.querySelectorAll("textarea.area[data-field], #custom-emotion-input").forEach(function(el){
    el.onkeydown=function(ev){if(ev.key!=="Enter"||ev.shiftKey||ev.isComposing)return;ev.preventDefault();el.blur();};
   });
  }
- app.querySelectorAll("[data-range]").forEach(function(el){el.oninput=function(){draft[el.dataset.range]=Number(el.value);var t=document.getElementById("v-"+el.dataset.range);if(t)t.textContent=el.value+(el.dataset.range==="intensity"?"/10":"%");};});
+ app.querySelectorAll("[data-range]").forEach(function(el){el.oninput=function(){draft[el.dataset.range]=Number(el.value);saveDraft();var t=document.getElementById("v-"+el.dataset.range);if(t)t.textContent=el.value+(el.dataset.range==="intensity"?"/10":"%");};});
  app.querySelectorAll("[data-emotion-group]").forEach(function(b){b.onclick=function(){expandedEmotionGroups[b.dataset.emotionGroup]=!expandedEmotionGroups[b.dataset.emotionGroup];render();};});
  app.querySelectorAll("[data-emotion]").forEach(function(b){b.onclick=function(){var list=selectedEmotions(),v=b.dataset.emotion,i=list.indexOf(v);if(i>=0)list.splice(i,1);else list.push(v);draft.emotion=list[0]||"";render();};});
  var addEmotion=document.querySelector("[data-add-custom-emotion]");if(addEmotion)addEmotion.onclick=function(){var input=document.getElementById("custom-emotion-input"),v=input&&input.value.trim();if(!v){toast("Напиши своё состояние.");return;}var list=selectedEmotions();if(list.indexOf(v)<0)list.push(v);draft.emotion=list[0]||v;render();toast("Состояние добавлено.");};
@@ -1332,9 +1374,9 @@ function bind(){
  var historyBtn=document.getElementById("show-practice-history");if(historyBtn)historyBtn.onclick=function(){showPracticeHistory("");};
  var daily=document.getElementById("daily-summary");if(daily)daily.onclick=function(){runDailySummary(daily);};
  var prev=document.getElementById("daily-summary-previous");if(prev)prev.onclick=function(){openPreviousDailySummary(prev);};
- app.querySelectorAll("[data-theme-filter]").forEach(function(b){b.onclick=function(){var target=b.dataset.themeFilter||"";var def=THEME_DEFS.filter(function(t){return t.name===target;})[0];var found=(state.entries||[]).slice().sort(function(a,c){return new Date(c.date)-new Date(a.date);}).find(function(e){return def&&themeMatches(e,def);});if(found){entryDetail(found.id);}else{journalFilter="all";step=6;editingId=null;go("journal");}};});
+ app.querySelectorAll("[data-theme-filter]").forEach(function(b){b.onclick=function(){var target=b.dataset.themeFilter||"";var def=THEME_DEFS.filter(function(t){return t.name===target;})[0];var found=(state.entries||[]).slice().sort(function(a,c){return new Date(c.date)-new Date(a.date);}).find(function(e){return def&&themeMatches(e,def);});if(found){entryDetail(found.id);}else{journalFilter="all";step=WIZARD_STEPS;editingId=null;go("journal");}};});
  app.querySelectorAll("[data-assistant-hint]").forEach(function(b){b.onclick=function(ev){ev.preventDefault();if(assistantHintBusy||b.disabled)return;requestAssistantHint(Number(b.dataset.assistantStep),b.dataset.assistantHint,b);};});
- app.querySelectorAll("[data-practice-done]").forEach(function(b){b.onclick=function(ev){ev.stopPropagation();var p=(state.personalPractices||[]).find(function(x){return String(x.id)===String(b.dataset.practiceDone);});if(!p)return;if(p.status==="completed"){p.status="active";delete p.completedAt;}else{p.status="completed";p.completedAt=new Date().toISOString();state.practiceHistory=state.practiceHistory||[];state.practiceHistory.push({id:"ph"+Date.now(),personalPracticeId:p.id,title:p.title,completedAt:p.completedAt});trackEvent("personal_practice_completed",{practice_id:p.id});}save();render();};});
+ app.querySelectorAll("[data-practice-done]").forEach(function(b){b.onclick=function(ev){ev.stopPropagation();var p=(state.personalPractices||[]).find(function(x){return String(x.id)===String(b.dataset.practiceDone);});if(!p)return;if(p.status==="completed"){p.status="active";delete p.completedAt;}else{p.status="completed";p.completedAt=new Date().toISOString();state.practiceHistory=state.practiceHistory||[];state.practiceHistory.push({id:"ph"+Date.now(),personalPracticeId:p.id,title:p.title,completedAt:p.completedAt});trackEvent("personal_practice_completed",{practice_id:p.id});applyStreakForDay(localDayKey());var sm=streakMeta();if(sm.badges.indexOf("first_practice")<0)sm.badges.push("first_practice");}save();render();};});
  app.querySelectorAll("[data-pp-menu]").forEach(function(b){b.onclick=function(ev){ev.stopPropagation();openPracticePlanMenu(b.dataset.ppMenu);};});
  bindHorizontalScroll(app);
 }
@@ -1365,23 +1407,26 @@ function act(a){
    consentSettings=data.consents||consentSettings;consentLoaded=true;
    markEntered();
    if(state.onboarding&&typeof state.onboarding==="object")state.onboarding.consent=true;
-   saveLocalOnly();registerAdminProfile();page="home";cloudInitInFlight=false;render();initCloud();refreshAiUsage();
+   saveLocalOnly();registerAdminProfile();editingId=null;entryResultId=null;draft=blank();step=0;page="journal";cloudInitInFlight=false;render();initCloud();refreshAiUsage();
   }).catch(function(e){toast(e.message||"Не удалось сохранить согласия. Попробуй ещё раз.");render();});
   return;
  }
- if(a==="new"){editingId=null;draft=blank();step=0;journalFunnelLastStep=-1;if(page!=="journal")go("journal");else{render();refreshAiUsage().then(syncQuotaChrome);}return;}
- if(a==="next"||a==="save"||a==="save-analyze"){
-  var checks=[!!String(draft.situation||"").trim(),selectedEmotions().length>0,!!String(draft.thought||"").trim(),!!(String(draft.forText||"").trim()||String(draft.against||"").trim()),!!String(draft.balanced||"").trim(),!!String(draft.action||"").trim()];
-  var prompts=["Опиши ситуацию, чтобы продолжить.","Выбери хотя бы одну эмоцию.","Запиши автоматическую мысль.","Добавь хотя бы один факт за или против этой мысли.","Сформулируй более точный взгляд.","Укажи один небольшой следующий шаг."];
-  if(a==="next"){if(!checks[step]){toast(prompts[step]);return;}if(step<5)step++;render();return;}
+ if(a==="new"){editingId=null;entryResultId=null;draft=loadDraft();if(!String(draft.situation||"").trim()&&!String(draft.thought||"").trim())draft=blank();step=0;journalFunnelLastStep=-1;if(page!=="journal")go("journal");else{render();refreshAiUsage().then(syncQuotaChrome);}return;}
+ if(a==="next"||a==="save"){
+  var checks=[!!(String(draft.situation||"").trim()&&String(draft.thought||"").trim()),selectedEmotions().length>0,!!String(draft.balanced||"").trim()];
+  var prompts=["Заполни ситуацию и мысль, чтобы продолжить.","Выбери хотя бы одну эмоцию.","Сформулируй новый взгляд, чтобы сохранить."];
+  if(a==="next"){if(!checks[step]){toast(prompts[step]);return;}if(step===0&&draft.after==null)draft.after=draft.before;if(step<2){step++;if(step===2&&(draft.after==null||draft.after===""))draft.after=draft.before;saveDraft();render();}return;}
   if(!wizardComplete()){toast("Заполни обязательные поля — можно вернуться к нужному шагу.");return;}
   if(editingId){saveEditedEntry();return;}
-  var entryId=persistNewWizardEntry();
-  afterWizardSaveToJournal(entryId,a==="save-analyze");
+  goEntryResult(persistNewWizardEntry());
   return;
  }
- if(a==="prev"){if(step>0)step--;render();return;}
- if(a==="cancel"){step=6;editingId=null;if(page!=="journal")go("journal");else render();return;}
+ if(a==="result-home"){entryResultId=null;go("home");return;}
+ if(a==="result-journal"){entryResultId=null;step=WIZARD_STEPS;go("journal");return;}
+ if(a==="result-pattern"){openPatternFormForEntry(entryResultId);return;}
+ if(a==="result-analyze"){var aid=entryResultId;if(aiUsage&&aiUsage.exhausted&&!premiumStatus.active){showHintsExhaustedSheet();return;}entryResultId=null;step=WIZARD_STEPS;go("journal");entryDetail(aid,{autoAnalyze:true});return;}
+ if(a==="prev"){if(step>0){step--;saveDraft();render();}return;}
+ if(a==="cancel"){saveDraft();step=WIZARD_STEPS;editingId=null;entryResultId=null;if(page!=="journal")go("journal");else render();return;}
  if(a==="add-pattern-in-entry"){openPatternForm(true);return;}
  if(a==="add-pattern"){openPatternForm(false);return;}
 }
@@ -1424,7 +1469,7 @@ function saveEditedEntry(){
  next.patterns=links;
  if(prev.analysis&&entrySubstance(prev)!==entrySubstance(next))next.analysisStale=true;
  state.entries[index]=next;
- editingId=null;step=6;
+ editingId=null;step=WIZARD_STEPS;
  save();
  toast(cloudReady?"Запись обновлена. Отправляю в облако…":"Запись обновлена на устройстве.");
  go("journal");
@@ -1526,8 +1571,24 @@ function bindEntryOverflowMenu(onEdit,onDelete){
  document.addEventListener("keydown",entryMenuEscHandler);
 }
 function closeModal(){var m=document.getElementById("modal");if(m)m.remove();}
+function openPatternFormForEntry(entryId){
+ var e=state.entries.find(function(x){return String(x.id)===String(entryId);});
+ modal('<h2>Связать с паттерном</h2><div class="field"><label>Паттерн</label><select class="select" id="patternSelect"><option value="">Пока не определил — можно выбрать позже</option>'+state.patterns.filter(function(p){return p.status!=="rejected";}).map(function(p){return '<option value="'+esc(p.id)+'" '+(e&&e.pattern===p.id?"selected":"")+'>'+esc(p.name)+'</option>';}).join("")+'</select><button type="button" class="btn soft full" style="margin-top:10px" data-act="add-pattern-in-entry">＋ Создать новый паттерн</button></div><button class="btn primary full" type="button" id="save-entry-pattern-link">Сохранить</button>');
+ document.getElementById("save-entry-pattern-link").onclick=function(){var pid=document.getElementById("patternSelect").value;if(e&&pid){e.pattern=pid;var links=Array.isArray(e.patterns)?e.patterns.slice():[];if(links.indexOf(pid)<0)links.push(pid);e.patterns=links;save();}closeModal();toast(pid?"Связь с паттерном сохранена.":"Без изменений.");if(entryResultId)render();};
+}
+function goEntryResult(id){
+ var streakOut=applyStreakForDay(localDayKey());
+ entryResultStreakLine=state.entries.length===1?"Первая запись — начало пути":(streakOut.current>0?("🔥 "+streakOut.current+" "+plural(streakOut.current,"день","дня","дней")+" подряд"):"");
+ var meta=streakMeta();var nb=streakOut.newBadges.slice();
+ if(meta.badges.indexOf("first_entry")<0){meta.badges.push("first_entry");nb.push("first_entry");}
+ if(state.entries.length>=10&&meta.badges.indexOf("entries_10")<0){meta.badges.push("entries_10");nb.push("entries_10");}
+ var e=state.entries.find(function(x){return String(x.id)===String(id);});
+ if(e){var b=Number(e.before),a=Number(e.after);if(!isNaN(b)&&!isNaN(a)&&b-a>=30&&meta.badges.indexOf("belief_drop_30")<0){meta.badges.push("belief_drop_30");nb.push("belief_drop_30");}}
+ entryResultBadges=nb;entryResultId=String(id);step=WIZARD_STEPS;toast(cloudReady?"Запись сохранена. Отправляю в облако…":"Запись сохранена на устройстве.");save();render();
+}
 function persistNewWizardEntry(){
  draft.emotions=selectedEmotions().slice();draft.emotion=draft.emotions.join(", ");
+ if(draft.after==null||draft.after==="")draft.after=draft.before;
  draft.date=new Date().toISOString();draft.id=Date.now().toString();
  var id=draft.id;
  state.entries.unshift(Object.assign({},draft));save();trackEvent("diary_entry_created");trackJournalFunnel("entry_completed",-1);
@@ -1537,18 +1598,11 @@ function persistNewWizardEntry(){
   state.personalPractices.unshift({id:"pp"+Date.now(),title:actionText.slice(0,120),instruction:"Шаг из записи дневника · "+new Date().toLocaleDateString("ru-RU"),duration:"10–15 минут",sourceEntryId:String(id),status:"active",createdAt:new Date().toISOString(),feedback:null});
   save();
  }
- step=6;editingId=null;
+ step=WIZARD_STEPS;editingId=null;clearDraft();
  return id;
 }
 function wizardComplete(){
- var checks=[!!String(draft.situation||"").trim(),selectedEmotions().length>0,!!String(draft.thought||"").trim(),!!(String(draft.forText||"").trim()||String(draft.against||"").trim()),!!String(draft.balanced||"").trim(),!!String(draft.action||"").trim()];
- return !checks.some(function(ok){return !ok;});
-}
-function afterWizardSaveToJournal(entryId,requestAnalysis){
- toast(cloudReady?"Запись сохранена. Отправляю в облако…":"Запись сохранена на устройстве.");
- if(requestAnalysis&&aiUsage&&aiUsage.exhausted&&!premiumStatus.active){pendingAnalysisEntryId=entryId;showHintsExhaustedSheet();return;}
- if(page!=="journal")go("journal");else render();
- if(requestAnalysis)entryDetail(entryId,{autoAnalyze:true});
+ return !!(String(draft.situation||"").trim()&&String(draft.thought||"").trim()&&selectedEmotions().length&&String(draft.balanced||"").trim());
 }
 function entryDetail(id,opts){
  opts=opts||{};
@@ -1564,7 +1618,7 @@ function entryDetail(id,opts){
   else analysisAction=analysisSituationCta('id="analyze"');
  }
  var head='<div class="modalhead modalhead-actions"><div class="modalhead-menu-wrap"><button class="round" type="button" id="entry-more" aria-label="Действия с записью" aria-haspopup="menu" aria-expanded="false"><span class="entry-more-dots" aria-hidden="true">⋯</span></button><div class="entry-menu" id="entry-menu" hidden role="menu"><button type="button" class="entry-menu-item" id="entry-menu-edit" role="menuitem">'+entryMenuSvgEdit()+'<span>Изменить запись</span></button><button type="button" class="entry-menu-item danger" id="entry-menu-delete" role="menuitem">'+entryMenuSvgTrash()+'<span>Удалить запись</span></button></div></div><button class="round" id="close" type="button" aria-label="Закрыть">×</button></div>';
- modal('<div class="look-label">'+esc(dateLabel(e.date))+'</div><h2>'+esc(e.thought||"Запись")+'</h2><p><b>Ситуация.</b> '+esc(e.situation)+'</p><p><b>Эмоция.</b> '+esc(e.emotion)+' · '+esc(e.intensity)+'/10</p><p><b>Факты за.</b> '+esc(e.forText)+'</p><p><b>Факты против.</b> '+esc(e.against)+'</p><p><b>Новый взгляд.</b> '+esc(e.balanced)+'</p><p><b>Следующий шаг.</b> '+esc(e.action)+'</p><div class="field pattern-link-field" style="margin-bottom:0"><label>Связать запись с паттерном</label><select class="select" id="entry-pattern">'+options+'</select></div><button class="pattern-save-btn" type="button" id="save-entry-pattern">Сохранить паттерн</button><div id="ai-result" class="note" style="display:none"></div>'+stale+analysisShown+(analysisAction?'<div class="entry-detail-foot">'+analysisAction+'</div>':""),head);
+ modal('<div class="look-label">'+esc(dateLabel(e.date))+'</div><h2>'+esc(e.thought||"Запись")+'</h2>'+entryFieldLine("Ситуация.",e.situation)+entryFieldLine("Эмоция.",e.emotion?(e.emotion+" · "+e.intensity+"/10"):"")+entryFieldLine("Факты за.",e.forText)+entryFieldLine("Факты против.",e.against)+entryFieldLine("Новый взгляд.",e.balanced)+entryFieldLine("Следующий шаг.",e.action)+'<div class="field pattern-link-field" style="margin-bottom:0"><label>Связать запись с паттерном</label><select class="select" id="entry-pattern">'+options+'</select></div><button class="pattern-save-btn" type="button" id="save-entry-pattern">Сохранить паттерн</button><div id="ai-result" class="note" style="display:none"></div>'+stale+analysisShown+(analysisAction?'<div class="entry-detail-foot">'+analysisAction+'</div>':""),head);
  document.getElementById("save-entry-pattern").onclick=function(){var pid=document.getElementById("entry-pattern").value;if(pid)linkEntryToPattern(id,pid);else{e.pattern="";e.patterns=[];}save();toast(pid?"Связь с паттерном сохранена.":"Связь с паттерном удалена.");closeModal();render();entryDetail(id,opts);};
  bindEntryOverflowMenu(function(){beginEdit(id);},function(){if(confirm("Удалить эту запись?")){state.entries=state.entries.filter(function(x){return String(x.id)!==String(id);});save();closeModal();render();}});
  var ab=document.getElementById("analyze");
@@ -1619,7 +1673,7 @@ function settings(){
   if(cloudReady&&API_BASE&&tg&&tg.initData){try{var r=await apiFetch("/v1/state",{method:"DELETE",headers:apiHeaders()});if(!r.ok)throw new Error("delete failed");}catch(e){toast("Не удалось удалить облачные данные. Проверь соединение.");return;}}
   var keepConsent=!!(consentSettings&&consentSettings.updated_at);
   state=JSON.parse(JSON.stringify(defaults));
-  summaryView=null;step=6;journalFilter="all";
+  summaryView=null;step=WIZARD_STEPS;journalFilter="all";
   if(keepConsent){state.meta={entered:true};saveLocalOnly();closeModal();go("home");}
   else{saveLocalOnly();closeModal();go("welcome");}
   toast("Данные удалены");

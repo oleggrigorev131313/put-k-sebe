@@ -33,6 +33,8 @@ TABLES = (
     "user_sources",
     "source_clicks",
     "source_starts",
+    "telegram_start_welcome",
+    "assistant_free_daily",
 )
 
 # Same columns and primary keys as the application reads and writes.
@@ -185,6 +187,21 @@ DDL = {
             tag Utf8 NOT NULL,
             start_count Uint64 NOT NULL,
             PRIMARY KEY (tag)
+        );
+    """,
+    "telegram_start_welcome": """
+        CREATE TABLE telegram_start_welcome (
+            user_id Utf8 NOT NULL,
+            delivered_at Utf8 NOT NULL,
+            PRIMARY KEY (user_id)
+        );
+    """,
+    "assistant_free_daily": """
+        CREATE TABLE assistant_free_daily (
+            user_id Utf8 NOT NULL,
+            day_key Utf8 NOT NULL,
+            used_count Uint32 NOT NULL,
+            PRIMARY KEY (user_id, day_key)
         );
     """,
 }

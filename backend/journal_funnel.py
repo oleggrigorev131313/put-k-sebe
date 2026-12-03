@@ -5,12 +5,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 STEP_LABELS = (
-    "1 · Ситуация",
+    "1 · Ситуация и мысль",
     "2 · Эмоции",
-    "3 · Автоматическая мысль",
-    "4 · Факты за / против",
-    "5 · Новый взгляд",
-    "6 · Следующий шаг",
+    "3 · Новый взгляд",
 )
 
 
@@ -34,7 +31,7 @@ def build_funnel_stats(rows, *, days=None, now=None):
     if days is not None and int(days) > 0:
         cutoff = now - timedelta(days=int(days))
 
-    step_users = {i: set() for i in range(6)}
+    step_users = {i: set() for i in range(3)}
     completed_users = set()
 
     for row in rows:
@@ -54,7 +51,7 @@ def build_funnel_stats(rows, *, days=None, now=None):
             step = int(row.get("step_number"))
         except (TypeError, ValueError):
             continue
-        if step < 0 or step > 5:
+        if step < 0 or step > 2:
             continue
         step_users[step].add(uid)
 
@@ -64,7 +61,7 @@ def build_funnel_stats(rows, *, days=None, now=None):
 
     steps_out = []
     prev_count = None
-    for i in range(6):
+    for i in range(3):
         count = len(step_users[i])
         pct_started = round(100.0 * count / base, 1) if started_count else 0.0
         drop = None
