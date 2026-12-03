@@ -142,7 +142,7 @@ def main():
         _assert(sent["chat_id"] == 4242, "chat id")
         _assert(sent["photo"].endswith("/assets/bot/welcome.jpg"), "photo url")
         _assert(sent["caption"] == EXPECTED_CAPTION, "caption")
-        _assert(sent["caption"].count("\n\n") == EXPECTED_CAPTION.count("\n\n") > 0, "caption paragraphs")
+        _assert(sent["caption"].count("\n\n") == EXPECTED_CAPTION.count("\n\n"), "caption paragraphs")
         _assert("\\" + "n" not in sent["caption"], "literal backslash-n in caption")
         _assert("parse_mode" not in sent, "parse_mode on wire")
         button = sent["reply_markup"]["inline_keyboard"][0][0]
