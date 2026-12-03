@@ -1355,7 +1355,7 @@ def _deepseek_assistant_hint(user_id, payload, timezone_name="UTC"):
     field = str(payload.get("field") or "")
     if step == "4":
         field = "against"
-    elif step in ("2", "5"):
+    elif step in ("2", "5") and field != "action":
         field = "balanced"
     thought = str(payload.get("thought") or "")[:1200]
     for_text = str(payload.get("for_text") or "")[:1200]
@@ -1377,6 +1377,22 @@ def _deepseek_assistant_hint(user_id, payload, timezone_name="UTC"):
             f"Уже написано: {context}\n"
             "Верни ровно 3 подсказки, каждая с новой строки, до 120 символов."
         )
+    elif step == "2" and field == "action":
+        situation = str(payload.get("situation") or "")[:800]
+        balanced = str(payload.get("balanced") or "")[:1200]
+        system += (
+            " На финальном шаге дневника предложи ровно 3 маленьких конкретных действия "
+            "на 10–15 минут: простые, выполнимые сразу, связаны с ситуацией, мыслью и "
+            "более сбалансированным взглядом. Не терапия и не мотивация — только действие."
+        )
+        user_message = (
+            f"Ситуация: {situation or '(пока пусто)'}\n"
+            f"Исходная автоматическая мысль: {thought}\n"
+            f"Новый взгляд: {balanced or '(пока пусто)'}\n"
+            "Верни ровно 3 действия, каждое с новой строки, до 120 символов, без нумерации."
+        )
+        max_tokens = 280
+        suggest_max_len = 140
     elif step in ("2", "5"):
         system += (
             " На шаге более сбалансированной мысли верни ровно 3 готовые альтернативные "
@@ -1436,6 +1452,12 @@ def _deepseek_assistant_hint(user_id, payload, timezone_name="UTC"):
                     "Что бы сказал близкий друг, если бы услышал эту мысль?",
                     "Были ли случаи, когда похожая мысль не подтвердилась?",
                     "Что ты знаешь точно, а что пока предполагаешь?",
+                ]
+            elif step == "2" and field == "action":
+                suggestions = [
+                    "На 10 минут выпиши факты за и против мысли.",
+                    "Сделай один звонок или сообщение, которое откладывал.",
+                    "Запланируй на бумаге следующий шаг на 15 минут.",
                 ]
             else:
                 suggestions = [
