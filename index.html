@@ -168,11 +168,13 @@ h2{font-size:22px;margin:0;font-weight:800}
 .stepdots b{flex:1;height:3px;background:#e4ddd4;margin:0 2px;border-radius:3px}
 .stepdots b.on{background:var(--pine)}
 .question{font-size:32px;letter-spacing:-.6px;margin:0;font-weight:800}
-.field-card{padding:8px}
-.field-card.solo{padding:6px 8px}
-.field-card.solo .area{border:0;background:transparent;box-shadow:none;min-height:168px}
+.field-card{padding:18px}
+.wizard-stack{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.wizard-stack .field{margin:0}
+.wizard-stack .field+.field{margin-top:14px}
 .field{margin:14px 0}
 .field label,.label{display:block;font-size:15px;font-weight:800;margin-bottom:8px}
+.field-hint{margin:-4px 0 10px;font-size:15px;line-height:1.4;color:var(--soft)}
 .input,.area,.select{width:100%;border:1px solid var(--line);background:#fff;border-radius:18px;padding:16px;font-size:17px;outline:none;caret-color:var(--pine)}
 .area{min-height:150px;resize:vertical;line-height:1.45}
 .input:focus,.area:focus,.select:focus{border-color:#8aa094;box-shadow:0 0 0 3px rgba(49,68,61,.12)}
@@ -530,7 +532,7 @@ function showHintsExhaustedSheet(){
 function assistantSuggestAccent(step){return step===2?"green":"peach";}
 function showAssistantSuggestionSheet(step,field,suggestions){
  var accent=assistantSuggestAccent(step);
- var lead=step===2&&field==="balanced"?'<p class="assistant-sheet-hint">Нажми, чтобы вставить</p>':"";
+ var lead=step===2&&(field==="balanced"||field==="action")?'<p class="assistant-sheet-hint">Нажми, чтобы вставить</p>':"";
  var cards=suggestions.map(function(s,i){
   return '<button type="button" class="assistant-suggest-card assistant-suggest-'+accent+'" data-sugg="'+i+'"><span class="assistant-suggest-icon">'+ico("spark")+'</span><span class="assistant-suggest-text">'+esc(s)+'</span><span class="assistant-suggest-go">'+ico("arrow")+'</span></button>';
  }).join("");
@@ -539,17 +541,22 @@ function showAssistantSuggestionSheet(step,field,suggestions){
   btn.onclick=function(){
    var text=suggestions[Number(btn.dataset.sugg)];
    var el=document.querySelector('[data-field="'+field+'"]');if(!el)return;
-   if((step===2||step===5)&&field==="balanced"){el.value=text;}else{
+   if((step===2||step===5)&&(field==="balanced"||field==="action")){el.value=text;}else{
     var sep=el.value&&!el.value.endsWith("\n")&&!el.value.endsWith(" ")?" ":"";
     el.value=(el.value||"")+sep+text;
    }
    draft[field]=el.value;
    closeModal();
-   toast((step===2||step===5)&&field==="balanced"?"Формулировка вставлена.":"Подсказка добавлена в поле.");
+   toast((step===2||step===5)&&field==="balanced"?"Формулировка вставлена.":(step===2&&field==="action"?"Шаг вставлен.":"Подсказка добавлена в поле."));
   };
  });
 }
 var assistantHintBusy=false;
+function assistantHintBtnLabel(btn){
+ if(!btn)return "✨ Предложить формулировку (1 подсказка)";
+ var t=btn.getAttribute("data-assistant-label");
+ return t||"✨ Предложить формулировку (1 подсказка)";
+}
 function setAssistantHintLoading(btn,loading){
  if(!btn)return;
  if(loading){
@@ -561,7 +568,7 @@ function setAssistantHintLoading(btn,loading){
   btn.disabled=false;
   btn.classList.remove("is-loading");
   btn.removeAttribute("aria-busy");
-  btn.textContent="✨ Предложить формулировку (1 подсказка)";
+  btn.textContent=assistantHintBtnLabel(btn);
  }
 }
 async function requestAssistantHint(step,field,btn){
@@ -573,7 +580,7 @@ async function requestAssistantHint(step,field,btn){
  setAssistantHintLoading(btn,true);
  var context=[draft.situation,draft.forText,draft.against,draft.balanced,draft.action].map(function(x){return String(x||"").trim();}).filter(Boolean).join(" | ");
  try{
-  var r=await apiFetch("/v1/assistant/hint",{method:"POST",headers:apiHeaders(),body:JSON.stringify({step:step,field:field,thought:draft.thought||"",for_text:draft.forText||"",against:draft.against||"",context:context,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"})});
+  var r=await apiFetch("/v1/assistant/hint",{method:"POST",headers:apiHeaders(),body:JSON.stringify({step:step,field:field,thought:draft.thought||"",situation:draft.situation||"",balanced:draft.balanced||"",for_text:draft.forText||"",against:draft.against||"",context:context,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"})});
   var data=await r.json();
   if(!r.ok){
    if(r.status===409&&data.error==="assistant_hint_in_progress"){toast(data.message||"Подсказка уже готовится…");return;}
@@ -592,7 +599,10 @@ function thoughtPinCard(kind,label,text){
  var cls=kind==="new"?"thought-pin-new":"thought-pin-original";
  return '<div class="thought-pin '+cls+'"><p class="thought-pin-label">'+esc(label)+'</p><p class="thought-pin-text">«'+esc(text)+'»</p></div>';
 }
-function assistantHintBtn(step,field){return '<button type="button" class="btn assistant-hint-btn" data-assistant-hint="'+esc(field)+'" data-assistant-step="'+step+'">✨ Предложить формулировку (1 подсказка)</button>';}
+function assistantHintBtn(step,field,label){
+ var text=label||"✨ Предложить формулировку (1 подсказка)";
+ return '<button type="button" class="btn assistant-hint-btn" data-assistant-hint="'+esc(field)+'" data-assistant-step="'+step+'" data-assistant-label="'+esc(text)+'">'+esc(text)+'</button>';
+}
 function analysisSituationCta(extraAttrs){
  return '<button type="button" class="analyze-cta-card" '+(extraAttrs||"")+'><span class="analyze-cta-ico">'+ico("lens")+'</span><span class="analyze-cta-copy"><b>✨ Разобрать ситуацию (1 подсказку)</b><small>Персональный ассистент разберёт запись целиком</small></span><span class="analyze-cta-chev" aria-hidden="true">›</span></button>';
 }
@@ -1140,8 +1150,9 @@ function journal(){
  return '<div class="page-head"><h1>Дневник мыслей</h1><p class="lead">Наблюдение без осуждения</p></div><button class="btn primary full" type="button" data-act="new">+ Новая запись</button><div class="chips" style="margin-top:14px">'+chips+'</div>'+list;
 }
 var stepTitles=["Что случилось?","Что ты чувствуешь?","Новый взгляд"];
-var stepHints=["","","Заполни новый взгляд. Факты можно развернуть ниже — это необязательно."];
-function field(label,key,ph){return '<div class="field"><label>'+label+'</label><textarea class="area" enterkeyhint="done" data-field="'+key+'" placeholder="'+ph+'">'+esc(draft[key])+'</textarea></div>';}
+var stepHints=["Опиши ситуацию и мысль — без оценок себя и других.","","Заполни новый взгляд. Факты можно развернуть ниже — это необязательно."];
+function wizardFieldCard(inner){return '<section class="card field-card">'+inner+'</section>';}
+function field(label,key,ph,hint){return '<div class="field"><label>'+label+'</label>'+(hint?'<p class="field-hint">'+hint+'</p>':"")+'<textarea class="area" enterkeyhint="done" data-field="'+key+'" placeholder="'+ph+'">'+esc(draft[key])+'</textarea></div>';}
 function range(label,key,max,suffix){return '<div class="field"><label>'+label+'</label><div class="range"><input type="range" min="0" max="'+max+'" value="'+draft[key]+'" data-range="'+key+'"><strong id="v-'+key+'">'+draft[key]+(suffix||"")+'</strong></div></div>';}
 function emotionsStepBody(){
  return '<div class="field"><label>Какие эмоции ты испытываешь?</label><p class="muted">'+(selectedEmotions().length?esc(selectedEmotions().join(" · ")):"Выбери одну или несколько.")+'</p><div class="emotion-groups">'+Object.keys(emotionGroups).map(function(group){var chosen=emotionGroups[group].filter(function(x){return selectedEmotions().indexOf(x)>=0;}).length,open=!!expandedEmotionGroups[group];return '<div class="emotion-group"><button type="button" class="emotion-group-head" data-emotion-group="'+esc(group)+'"><span>'+esc(group)+'</span><span>'+(chosen?'<i class="emotion-group-count">'+chosen+'</i>':"")+(open?"−":"+")+'</span></button>'+(open?'<div class="emotion-group-body"><div class="choice-chips">'+emotionGroups[group].map(function(x){return '<button type="button" class="chip '+(selectedEmotions().indexOf(x)>=0?"active":"")+'" data-emotion="'+esc(x)+'">'+esc(x)+'</button>';}).join("")+'</div></div>':"")+'</div>';}).join("")+'</div><div class="custom-emotion"><label for="custom-emotion-input">Добавить своё</label><div class="custom-row"><input class="input" id="custom-emotion-input" enterkeyhint="done" placeholder="Напиши своё состояние"><button type="button" class="btn soft" data-add-custom-emotion>Добавить</button></div></div></div>'+range("Интенсивность","intensity",10,"/10");
@@ -1153,13 +1164,19 @@ function wizard(){
  var dots="";for(var i=0;i<WIZARD_STEPS;i++){dots+='<i class="'+(i<=step?"on":"")+'"></i>';if(i<WIZARD_STEPS-1)dots+='<b class="'+(i<step?"on":"")+'"></b>';}
  if(step===2&&(draft.after==null||draft.after===""))draft.after=draft.before;
  var bodies=[
-  '<div class="field"><label>Ситуация</label><textarea class="area" enterkeyhint="done" data-field="situation" placeholder="Например: отправил предложение клиенту, но он не ответил">'+esc(draft.situation)+'</textarea></div><div class="field"><label>Какая мысль крутится в голове?</label><textarea class="area" enterkeyhint="done" data-field="thought" placeholder="Например: «Я никогда не смогу нормально зарабатывать»">'+esc(draft.thought)+'</textarea></div>'+range("Насколько веришь этой мысли?","before",100,"%"),
+  wizardFieldCard(field("Ситуация","situation","Например: отправил предложение клиенту, но он не ответил","Опиши событие без оценок себя и других."))+
+  wizardFieldCard(field("Какая мысль крутится в голове?","thought","Например: «Я никогда не смогу нормально зарабатывать»","Можно одной фразой — как в голове."))+
+  wizardFieldCard(range("Насколько веришь этой мысли?","before",100,"%")),
   emotionsStepBody(),
-  field("Как сказать эту мысль точнее и честнее?","balanced","Если учесть все факты, какая формулировка будет точнее?")+assistantHintBtn(2,"balanced")+factsOptionalBlock()+range("Насколько теперь веришь первой мысли?","after",100,"%")+'<div class="field"><label>Маленький шаг на 10–15 минут (необязательно)</label><textarea class="area" enterkeyhint="done" data-field="action" placeholder="Действие на 10–15 минут.">'+esc(draft.action)+'</textarea></div><div class="step-practice-note">'+ico("layers")+'<span>Этот шаг автоматически появится во вкладке «Практики». Отметь его, когда выполнишь.</span></div>'
+  wizardFieldCard(field("Как сказать эту мысль точнее и честнее?","balanced","Если учесть все факты, какая формулировка будет точнее?")+assistantHintBtn(2,"balanced"))+
+  wizardFieldCard(factsOptionalBlock())+
+  wizardFieldCard(range("Насколько теперь веришь первой мысли?","after",100,"%"))+
+  wizardFieldCard(field("Маленький шаг на 10–15 минут (необязательно)","action","Действие на 10–15 минут.")+assistantHintBtn(2,"action","✨ Предложить маленький шаг (1 подсказка)")+'<div class="step-practice-note">'+ico("layers")+'<span>Этот шаг автоматически появится во вкладке «Практики». Отметь его, когда выполнишь.</span></div>')
  ];
  var note=step===2?'<div class="hintbox">'+ico("info")+'<span>Не нужно заставлять себя мыслить позитивно. Цель — посмотреть на ситуацию чуть точнее.</span></div>':"";
  var wizardNav='<div class="wizard-actions"><button class="btn outline btn-wizard-back" type="button" data-act="'+(step?"prev":"cancel")+'">'+(step?"Назад":"Отменить")+'</button><button class="btn primary btn-wizard-main" type="button" data-act="'+(step===2?"save":"next")+'">'+(step===2?"Сохранить":"Далее →")+'</button></div>';
- return '<div class="page-head"><h1>'+(editingId?"Изменить запись":"Новая запись")+'</h1><p class="step-label">Шаг '+(step+1)+' из '+WIZARD_STEPS+'</p><div class="stepdots">'+dots+'</div></div><h2 class="question">'+stepTitles[step]+'</h2><p class="lead">'+stepHints[step]+'</p><section class="card field-card'+(step===0?" solo":"")+'" style="margin-top:14px">'+bodies[step]+'</section>'+note+wizardNav;
+ var bodyWrap=step===0||step===2?'<div class="wizard-stack">'+bodies[step]+'</div>':'<section class="card field-card" style="margin-top:14px">'+bodies[step]+'</section>';
+ return '<div class="page-head"><h1>'+(editingId?"Изменить запись":"Новая запись")+'</h1><p class="step-label">Шаг '+(step+1)+' из '+WIZARD_STEPS+'</p><div class="stepdots">'+dots+'</div></div><h2 class="question">'+stepTitles[step]+'</h2><p class="lead">'+stepHints[step]+'</p>'+bodyWrap+note+wizardNav;
 }
 function linkedCount(p){return state.entries.filter(function(e){return e.pattern===p.id||(e.patterns||[]).indexOf(p.id)>=0;}).length;}
 function patternGlyph(p){var icons=["infinity","layers","compare"],n=0,s=String(p&&p.name||"");for(var i=0;i<s.length;i++)n+=s.charCodeAt(i);return icons[n%icons.length];}
